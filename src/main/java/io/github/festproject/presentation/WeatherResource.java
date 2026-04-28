@@ -26,7 +26,7 @@ public class WeatherResource {
      */
     @GET
     @RunOnVirtualThread
-    public List<WeatherStatus> getWeather(@QueryParam("cities") List<String> cities) {
+    public List<WeatherStatus> getWeather(@QueryParam("cities") List<String> cities) throws Exception {
         return weatherService.getWeatherStatus(cities);
     }
 }
