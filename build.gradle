@@ -34,19 +34,3 @@ compileJava {
 compileTestJava {
     options.encoding = 'UTF-8'
 }
-
-// コンパイル設定：--enable-preview を追加
-tasks.withType(JavaCompile).configureEach {
-    options.compilerArgs.add('--enable-preview')
-}
-
-// テスト実行時にもプレビューが必要
-tasks.withType(Test).configureEach {
-    jvmArgs = ['--enable-preview']
-}
-
-// Quarkus 開発モード (quarkusDev) 用の設定
-// これにより、起動時に JVM へ --enable-preview が渡されます
-quarkusDev {
-    jvmArgs = ['--enable-preview']
-}

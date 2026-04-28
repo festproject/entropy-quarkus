@@ -1,8 +1,8 @@
 package io.github.festproject.domain;
 
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.StructuredTaskScope;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -30,31 +30,28 @@ public class WeatherService {
      * @param cities 都市名のリスト
      * @return 各都市の天気情報のリスト
      */
-    @SuppressWarnings("preview")
     public List<WeatherStatus> getWeatherStatus(List<String> cities) throws Exception {
-        try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
-            List<StructuredTaskScope.Subtask<WeatherStatus>> subtasks = cities.stream()
-                .map(city -> scope.fork(new Callable<WeatherStatus>() {
-                    @Override
-                    public WeatherStatus call() throws Exception {
-                        // スレッドの詳細をダンプ
-                        Thread current = Thread.currentThread();
-                        System.out.printf("DEBUG: City=%s, Thread=%s, isVirtual=%s%n",
-                            city, current, current.isVirtual());
-                        var res = weatherApiClient.getByCity(city, "metric", apiKey);
-                        if (res.wind().speed() > 10.0) {
-                            return new WeatherStatus.Storm(res.wind().speed(), 0.0);
-                        } else {
-                            return new WeatherStatus.Clear(res.main().temp());
-                        }
-                    }
-                }))
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<CompletableFuture<WeatherApiClient.WeatherResponse>> futures = cities.stream()
+                .map(city -> CompletableFuture.supplyAsync(() -> {
+                    // スレッドの詳細をダンプ
+                    Thread current = Thread.currentThread();
+                    System.out.printf("City=%s, Thread=%s, isVirtual=%s%n",
+                        city, current, current.isVirtual());
+                    return weatherApiClient.getByCity(city, "metric", apiKey);
+                }, executor))
                 .toList();
 
-            scope.join();
-            scope.throwIfFailed(e -> new RuntimeException("Failed to fetch weather data", e));
-            return subtasks.stream()
-                .map(StructuredTaskScope.Subtask::get)
+            List<WeatherApiClient.WeatherResponse> responses = futures.stream()
+                .map(CompletableFuture::join)
+                .toList();
+
+            return responses.stream()
+                .<WeatherStatus>map(res -> switch (res) {
+                    case WeatherApiClient.WeatherResponse(var main, var wind, var name) when wind.speed() > 10.0
+                        -> new WeatherStatus.Storm(wind.speed(), 0.0);
+                    default -> new WeatherStatus.Clear(res.main().temp());
+                })
                 .toList();
         }
     }
